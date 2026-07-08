@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "myau",
+  "version": "${version}",
+  "name": "Myau",
+  "description": "Myau Legit Client for Minecraft 1.8.9",
+  "authors": [
+    "ksyz",
+    "Mornly"
+  ],
+  "contact": {},
+  "license": "All Rights Reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "myau.fabric.FabricClientInit"
+    ]
+  },
+  "mixins": [
+    "mixins.myau.json"
+  ],
+  "depends": {
+    "minecraft": "1.8.9"
+  }
+}

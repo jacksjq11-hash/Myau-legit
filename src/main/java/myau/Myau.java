@@ -60,6 +60,7 @@ public class Myau {
         EventManager.register(commandManager);
         moduleManager.modules.put(AimAssist.class, new AimAssist());
         moduleManager.modules.put(Animations.class, new Animations());
+        moduleManager.modules.put(ArmorStatus.class, new ArmorStatus());
         moduleManager.modules.put(AntiAFK.class, new AntiAFK());
         moduleManager.modules.put(AntiDebuff.class, new AntiDebuff());
         moduleManager.modules.put(AntiFireball.class, new AntiFireball());
@@ -78,6 +79,7 @@ public class Myau {
         moduleManager.modules.put(BedTracker.class, new BedTracker());
         moduleManager.modules.put(BackTrack.class, new BackTrack());
         moduleManager.modules.put(Blink.class, new Blink());
+        moduleManager.modules.put(BuffEffects.class, new BuffEffects());
         moduleManager.modules.put(Chams.class, new Chams());
         moduleManager.modules.put(ChestESP.class, new ChestESP());
         moduleManager.modules.put(ChestStealer.class, new ChestStealer());

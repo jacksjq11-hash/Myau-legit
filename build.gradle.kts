@@ -4,7 +4,7 @@ plugins {
     java
     id("gg.essential.loom") version "0.10.0.+"
     id("dev.architectury.architectury-pack200") version "0.1.3"
-    id("com.github.johnrengelman.shadow") version "8.1.1"
+    id("com.github.johnrengelman.shadow") version "7.1.2"
 }
 //Constants:
 val baseGroup: String by project
@@ -17,6 +17,11 @@ val transformerFile = file("src/main/resources/accesstransformer.cfg")
 // Toolchains:
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(8))
+}
+tasks.withType<JavaExec>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(8))
+    })
 }
 // Minecraft configuration:
 loom {
@@ -52,6 +57,12 @@ loom {
     }
 }
 sourceSets.main {
+    java {
+        exclude("myau/fabric/**")
+    }
+    resources {
+        exclude("fabric.mod.json")
+    }
     output.setResourcesDir(sourceSets.main.flatMap { it.java.classesDirectory })
 }
 // Dependencies:

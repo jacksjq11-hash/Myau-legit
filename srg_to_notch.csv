@@ -1,0 +1,26 @@
+# SRG → Notch 映射文件
+# 格式：srg_name notch_name
+# 这个文件需要根据你的 Mixin 实际使用的方法/字段填充
+
+# 示例映射（需要根据实际 Mixin 补充）：
+# EntityLivingBase 相关
+func_70604_c b  # getHealth
+func_70638_az bv  # getAITarget
+field_70180_af datawatcher  # dataWatcher
+
+# EntityPlayer 相关
+func_70093_af bF  # isSneaking
+func_70632_aY bL  # getFoodStats
+
+# EntityRenderer 相关
+func_78480_b a  # updateCameraAndRender
+func_78484_h f  # hurtCameraEffect
+
+# Minecraft 相关
+field_71474_y t  # gameSettings
+field_71439_g h  # thePlayer
+
+# 注意：
+# 1. 这个文件只是示例，实际映射需要从 MCP→SRG→Notch 链式转换
+# 2. 推荐使用 SpecialSource 或 Fabric tiny-remapper 自动生成
+# 3. 或者直接用 BON2 导出完整映射表
