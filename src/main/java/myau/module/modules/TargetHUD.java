@@ -8,6 +8,8 @@ import myau.events.PacketEvent;
 import myau.events.Render2DEvent;
 import myau.module.Module;
 import myau.property.properties.*;
+import myau.ui.HudEditable;
+import myau.ui.HudEditorGui;
 import myau.util.ColorUtil;
 import myau.util.RenderUtil;
 import myau.util.TeamUtil;
@@ -40,10 +42,15 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 
-public class TargetHUD extends Module {
+public class TargetHUD extends Module implements HudEditable {
     private static final Minecraft mc = Minecraft.getMinecraft();
     private static final DecimalFormat healthFormat = new DecimalFormat("0.0", new DecimalFormatSymbols(Locale.US));
     private static final DecimalFormat diffFormat = new DecimalFormat("+0.0;-0.0", new DecimalFormatSymbols(Locale.US));
+    private static final float PANEL_HEIGHT = 40.0F;
+    private static final float PANEL_RADIUS = 4.0F;
+    private static final float PANEL_PADDING = 5.0F;
+    private static final float HEAD_SIZE = 30.0F;
+    private static final float HEAD_GAP = 7.0F;
 
     private final TimerUtil lastAttackTimer = new TimerUtil();
     private final TimerUtil animTimer = new TimerUtil();
@@ -65,8 +72,8 @@ public class TargetHUD extends Module {
     public final ModeProperty posX = new ModeProperty("position-x", 1, new String[]{"LEFT", "MIDDLE", "RIGHT"});
     public final ModeProperty posY = new ModeProperty("position-y", 1, new String[]{"TOP", "MIDDLE", "BOTTOM"});
     public final FloatProperty scale = new FloatProperty("scale", 1.0F, 0.5F, 1.5F);
-    public final IntProperty offX = new IntProperty("offset-x", 0, -255, 255);
-    public final IntProperty offY = new IntProperty("offset-y", 40, -255, 255);
+    public final IntProperty offX = new IntProperty("offset-x", 0, -2000, 2000);
+    public final IntProperty offY = new IntProperty("offset-y", 40, -2000, 2000);
     public final PercentProperty background = new PercentProperty("background", 25);
     public final BooleanProperty head = new BooleanProperty("head", true);
     public final BooleanProperty indicator = new BooleanProperty("indicator", true);
@@ -133,6 +140,84 @@ public class TargetHUD extends Module {
         }
     }
 
+    private int withAlpha(Color color, int alpha) {
+        return ColorUtil.scale(color, 1.0F, Math.min(Math.max(alpha, 0), 255)).getRGB();
+    }
+
+    private float getPanelWidth(String targetNameText, String healthText, String statusText, String healthDiffText, boolean renderHead) {
+        int targetNameWidth = mc.fontRendererObj.getStringWidth(targetNameText);
+        int healthTextWidth = mc.fontRendererObj.getStringWidth(healthText);
+        int statusTextWidth = mc.fontRendererObj.getStringWidth(statusText);
+        int healthDiffWidth = mc.fontRendererObj.getStringWidth(healthDiffText);
+        float contentWidth = Math.max(
+                (float) targetNameWidth + (this.indicator.getValue() ? 8.0F + (float) statusTextWidth : 0.0F),
+                (float) healthTextWidth + (this.indicator.getValue() ? 8.0F + (float) healthDiffWidth : 0.0F)
+        );
+        float headIconOffset = renderHead ? HEAD_SIZE + HEAD_GAP : 0.0F;
+        return Math.max(headIconOffset + 96.0F, headIconOffset + PANEL_PADDING * 2.0F + contentWidth);
+    }
+
+    private void drawTargetPanel(
+            float barTotalWidth,
+            boolean renderHead,
+            ResourceLocation texture,
+            String targetNameText,
+            String healthText,
+            String statusText,
+            String healthDiffText,
+            Color targetColor,
+            Color healthBarColor,
+            Color healthDeltaColor,
+            float healthRatio
+    ) {
+        float headIconOffset = renderHead ? HEAD_SIZE + HEAD_GAP : 0.0F;
+        int statusTextWidth = mc.fontRendererObj.getStringWidth(statusText);
+        int healthDiffWidth = mc.fontRendererObj.getStringWidth(healthDiffText);
+
+        RenderUtil.enableRenderState();
+        int backgroundColor = new Color(0.0F, 0.0F, 0.0F, (float) this.background.getValue() / 100.0F).getRGB();
+        int outlineColor = this.outline.getValue() ? this.withAlpha(targetColor, 220) : new Color(0, 0, 0, 0).getRGB();
+        float trackX = headIconOffset + PANEL_PADDING;
+        float trackY = PANEL_HEIGHT - 8.0F;
+        float trackWidth = barTotalWidth - trackX - PANEL_PADDING;
+        RenderUtil.drawRoundedRect(1.0F, 2.0F, barTotalWidth, PANEL_HEIGHT, PANEL_RADIUS, new Color(0, 0, 0, 55).getRGB());
+        RenderUtil.drawRoundedOutlineRect(0.0F, 0.0F, barTotalWidth, PANEL_HEIGHT, PANEL_RADIUS, 1.25F, backgroundColor, outlineColor);
+        RenderUtil.drawRoundedRect(3.0F, 4.0F, 2.0F, PANEL_HEIGHT - 8.0F, 1.0F, this.withAlpha(targetColor, 210));
+        RenderUtil.drawRoundedRect(PANEL_PADDING, 1.0F, barTotalWidth - PANEL_PADDING * 2.0F, 1.0F, 0.5F, this.withAlpha(targetColor, 45));
+        RenderUtil.drawRoundedRect(trackX, trackY, trackWidth, 4.0F, 2.0F, ColorUtil.scale(healthBarColor, 0.2F, 145).getRGB());
+        RenderUtil.drawRoundedRect(trackX, trackY, trackWidth * healthRatio, 4.0F, 2.0F, this.withAlpha(healthBarColor, 235));
+        if (renderHead) {
+            RenderUtil.drawRoundedRect(5.0F, 5.0F, HEAD_SIZE, HEAD_SIZE, 3.0F, new Color(0, 0, 0, 75).getRGB());
+        }
+        RenderUtil.disableRenderState();
+
+        GlStateManager.disableDepth();
+        GlStateManager.enableBlend();
+        GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+
+        float textX = headIconOffset + PANEL_PADDING;
+        mc.fontRendererObj.drawString(targetNameText, textX, 6.0F, -1, this.shadow.getValue());
+        mc.fontRendererObj.drawString(healthText, textX, 18.0F, -1, this.shadow.getValue());
+
+        if (this.indicator.getValue()) {
+            mc.fontRendererObj.drawString(statusText, barTotalWidth - PANEL_PADDING - (float) statusTextWidth, 6.0F,
+                    healthDeltaColor.getRGB(), this.shadow.getValue());
+            mc.fontRendererObj.drawString(healthDiffText, barTotalWidth - PANEL_PADDING - (float) healthDiffWidth, 18.0F,
+                    ColorUtil.darker(healthDeltaColor, 0.8F).getRGB(), this.shadow.getValue());
+        }
+
+        if (renderHead && texture != null) {
+            GlStateManager.color(1.0F, 1.0F, 1.0F);
+            mc.getTextureManager().bindTexture(texture);
+            Gui.drawScaledCustomSizeModalRect(6, 6, 8.0F, 8.0F, 8, 8, 28, 28, 64.0F, 64.0F);
+            Gui.drawScaledCustomSizeModalRect(6, 6, 40.0F, 8.0F, 8, 8, 28, 28, 64.0F, 64.0F);
+            GlStateManager.color(1.0F, 1.0F, 1.0F);
+        }
+
+        GlStateManager.disableBlend();
+        GlStateManager.enableDepth();
+    }
+
     private float damage(final ItemStack stack, final Entity attacker, final Entity target) {
         float baseDamage = 1.0f;
         if (stack != null) {
@@ -195,7 +280,7 @@ public class TargetHUD extends Module {
 
     @EventTarget
     public void onRender(Render2DEvent event) {
-        if (!this.isEnabled() || mc.thePlayer == null) return;
+        if (!this.isEnabled() || mc.thePlayer == null || mc.currentScreen instanceof HudEditorGui) return;
 
         EntityLivingBase entityLivingBase = this.target;
         this.target = this.resolveTarget();
@@ -239,26 +324,17 @@ public class TargetHUD extends Module {
             String targetNameText = ChatColors.formatColor(String.format("&r%s&r", TeamUtil.stripName(this.target)));
 
             float winningValue = calculateWinning();
-            String winLabel = winningValue > 0.0F ? "&aWinning:&r " : "&cLosing:&r ";
 
-            int targetNameWidth = mc.fontRendererObj.getStringWidth(targetNameText);
             String healthText = ChatColors.formatColor(
-                    String.format("&r&f%s%s❤&r", healthFormat.format(heal), abs > 0.0F ? "&6" : "&c")
+                    String.format("&r&f%s HP%s&r", healthFormat.format(heal), abs > 0.0F ? " &6+" + healthFormat.format(abs) : "")
             );
-            int healthTextWidth = mc.fontRendererObj.getStringWidth(healthText);
-            String statusText = ChatColors.formatColor(String.format("&r&l%s&r", heal == health ? "D" : (heal < health ? "W" : "L")));
-            int statusTextWidth = mc.fontRendererObj.getStringWidth(statusText);
+            String statusText = ChatColors.formatColor(String.format("&r&l%s&r", winningValue > 0.0F ? "WIN" : (winningValue < 0.0F ? "LOSE" : "EVEN")));
             String healthDiffText = ChatColors.formatColor(
                     String.format("&r%s&r", heal == health ? "0.0" : diffFormat.format(health - heal))
             );
-            int healthDiffWidth = mc.fontRendererObj.getStringWidth(healthDiffText);
 
-            float barContentWidth = Math.max(
-                    (float) targetNameWidth + (this.indicator.getValue() ? 2.0F + (float) statusTextWidth + 2.0F : 0.0F),
-                    (float) healthTextWidth + (this.indicator.getValue() ? 2.0F + (float) healthDiffWidth + 2.0F : 0.0F)
-            );
-            float headIconOffset = this.head.getValue() && this.headTexture != null ? 25.0F : 0.0F;
-            float barTotalWidth = Math.max(headIconOffset + 70.0F, headIconOffset + 2.0F + barContentWidth + 2.0F);
+            boolean renderHead = this.head.getValue() && this.headTexture != null;
+            float barTotalWidth = this.getPanelWidth(targetNameText, healthText, statusText, healthDiffText, renderHead);
 
             float posX = this.offX.getValue().floatValue() / this.scale.getValue();
             switch (this.posX.getValue()) {
@@ -276,11 +352,11 @@ public class TargetHUD extends Module {
             float posY = this.offY.getValue().floatValue() / this.scale.getValue();
             switch (this.posY.getValue()) {
                 case 1:
-                    posY += (float) scaledResolution.getScaledHeight() / this.scale.getValue() / 2.0F - 13.5F;
+                    posY += (float) scaledResolution.getScaledHeight() / this.scale.getValue() / 2.0F - PANEL_HEIGHT / 2.0F;
                     break;
                 case 2:
                     posY *= -1.0F;
-                    posY += (float) scaledResolution.getScaledHeight() / this.scale.getValue() - 27.0F;
+                    posY += (float) scaledResolution.getScaledHeight() / this.scale.getValue() - PANEL_HEIGHT;
                     break;
                 default:
                     break;
@@ -292,7 +368,7 @@ public class TargetHUD extends Module {
             float renderX = posX * this.scale.getValue();
             float renderY = posY * this.scale.getValue();
             float renderWidth = barTotalWidth * this.scale.getValue();
-            float renderHeight = 27.0F * this.scale.getValue();
+            float renderHeight = PANEL_HEIGHT * this.scale.getValue();
 
             this.positionLocked = !(mc.currentScreen instanceof GuiChat);
 
@@ -321,42 +397,8 @@ public class TargetHUD extends Module {
             GlStateManager.pushMatrix();
             GlStateManager.scale(this.scale.getValue(), this.scale.getValue(), 0.0F);
             GlStateManager.translate(posX, posY, -450.0F);
-
-            RenderUtil.enableRenderState();
-            int backgroundColor = new Color(0.0F, 0.0F, 0.0F, (float) this.background.getValue() / 100.0F).getRGB();
-            int outlineColor = this.outline.getValue() ? targetColor.getRGB() : new Color(0, 0, 0, 0).getRGB();
-            RenderUtil.drawOutlineRect(0.0F, 0.0F, barTotalWidth, 27.0F, 1.5F, backgroundColor, outlineColor);
-            RenderUtil.drawRect(headIconOffset + 2.0F, 22.0F, barTotalWidth - 2.0F, 25.0F,
-                    ColorUtil.darker(healthBarColor, 0.2F).getRGB());
-            RenderUtil.drawRect(headIconOffset + 2.0F, 22.0F,
-                    headIconOffset + 2.0F + healthRatio * (barTotalWidth - 2.0F - headIconOffset - 2.0F), 25.0F,
-                    healthBarColor.getRGB());
-            RenderUtil.disableRenderState();
-
-            GlStateManager.disableDepth();
-            GlStateManager.enableBlend();
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-
-            mc.fontRendererObj.drawString(targetNameText, headIconOffset + 2.0F, 2.0F, -1, this.shadow.getValue());
-            mc.fontRendererObj.drawString(healthText, headIconOffset + 2.0F, 12.0F, -1, this.shadow.getValue());
-
-            if (this.indicator.getValue()) {
-                mc.fontRendererObj.drawString(statusText, barTotalWidth - 2.0F - (float) statusTextWidth, 2.0F,
-                        healthDeltaColor.getRGB(), this.shadow.getValue());
-                mc.fontRendererObj.drawString(healthDiffText, barTotalWidth - 2.0F - (float) healthDiffWidth, 12.0F,
-                        ColorUtil.darker(healthDeltaColor, 0.8F).getRGB(), this.shadow.getValue());
-            }
-
-            if (this.head.getValue() && this.headTexture != null) {
-                GlStateManager.color(1.0F, 1.0F, 1.0F);
-                mc.getTextureManager().bindTexture(this.headTexture);
-                Gui.drawScaledCustomSizeModalRect(2, 2, 8.0F, 8.0F, 8, 8, 23, 23, 64.0F, 64.0F);
-                Gui.drawScaledCustomSizeModalRect(2, 2, 40.0F, 8.0F, 8, 8, 23, 23, 64.0F, 64.0F);
-                GlStateManager.color(1.0F, 1.0F, 1.0F);
-            }
-
-            GlStateManager.disableBlend();
-            GlStateManager.enableDepth();
+            this.drawTargetPanel(barTotalWidth, renderHead, this.headTexture, targetNameText, healthText, statusText,
+                    healthDiffText, targetColor, healthBarColor, healthDeltaColor, healthRatio);
             GlStateManager.popMatrix();
         }
     }
@@ -374,6 +416,65 @@ public class TargetHUD extends Module {
         }
     }
 
+    @Override
+    public float getHudEditorWidth() {
+        return this.getPanelWidth(
+                ChatColors.formatColor("&rTarget Preview&r"),
+                ChatColors.formatColor("&r&f10.0 HP&r"),
+                ChatColors.formatColor("&r&lWIN&r"),
+                ChatColors.formatColor("&r+2.0&r"),
+                this.head.getValue()
+        );
+    }
+
+    @Override
+    public float getHudEditorHeight() {
+        return PANEL_HEIGHT;
+    }
+
+    @Override
+    public FloatProperty getHudEditorScale() {
+        return this.scale;
+    }
+
+    @Override
+    public ModeProperty getHudEditorPositionX() {
+        return this.posX;
+    }
+
+    @Override
+    public ModeProperty getHudEditorPositionY() {
+        return this.posY;
+    }
+
+    @Override
+    public IntProperty getHudEditorOffsetX() {
+        return this.offX;
+    }
+
+    @Override
+    public IntProperty getHudEditorOffsetY() {
+        return this.offY;
+    }
+
+    @Override
+    public void renderHudEditorPreview() {
+        Color targetColor;
+        HUD hud = (HUD) Myau.moduleManager.getModule(HUD.class);
+        if (hud != null) {
+            targetColor = hud.getColor(System.currentTimeMillis());
+        } else {
+            targetColor = new Color(60, 162, 253);
+        }
+        Color healthBarColor = this.color.getValue() == 0 ? ColorUtil.getHealthBlend(0.72F) : targetColor;
+        Color healthDeltaColor = ColorUtil.getHealthBlend(0.75F);
+        String targetNameText = ChatColors.formatColor("&rTarget Preview&r");
+        String healthText = ChatColors.formatColor("&r&f10.0 HP&r");
+        String statusText = ChatColors.formatColor("&r&lWIN&r");
+        String healthDiffText = ChatColors.formatColor("&r+2.0&r");
+        this.drawTargetPanel(this.getHudEditorWidth(), this.head.getValue(), null, targetNameText, healthText, statusText,
+                healthDiffText, targetColor, healthBarColor, healthDeltaColor, 0.72F);
+    }
 
     @Override
     public String[] getSuffix() {

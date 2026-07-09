@@ -6,8 +6,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityOtherPlayerMP;
 import net.minecraft.client.gui.inventory.GuiContainer;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.block.model.ItemCameraTransforms;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -51,6 +53,15 @@ import java.util.Random;
 
 public class KillAura extends Module {
     private static final Minecraft mc = Minecraft.getMinecraft();
+    private static final int TARGET_SWITCH_SMOOTH_TICKS = 4;
+    private static final int RELEASE_SMOOTH_TICKS = 5;
+    private static final float TARGET_SWITCH_MIN_STEP = 40.0F;
+    private static final float TARGET_SWITCH_MAX_STEP = 55.0F;
+    private static final float RELEASE_MIN_STEP = 55.0F;
+    private static final float RELEASE_MAX_STEP = 70.0F;
+    private static final float TARGET_SWITCH_MIN_SMOOTHING = 0.35F;
+    private static final float RELEASE_MIN_SMOOTHING = 0.25F;
+    private static final float TRANSIENT_MAX_SMOOTHING = 0.55F;
     public final ModeProperty mode;
     public final ModeProperty sort;
     public ModeProperty autoBlock;
@@ -96,6 +107,7 @@ public class KillAura extends Module {
     public final BooleanProperty silverfish;
     public final BooleanProperty teams;
     public ModeProperty showTarget;
+    public final BooleanProperty heldItemOrbit;
 
     private final TimerUtil timer = new TimerUtil();
     private AttackData target = null;
@@ -110,6 +122,10 @@ public class KillAura extends Module {
     private boolean postBlock = false;
     private boolean postSwap = false;
     private int testAttackTick = 0;
+    private int targetSwitchSmoothTicks = 0;
+    private int releaseSmoothTicks = 0;
+    private float lastAuraYaw = Float.NaN;
+    private float lastAuraPitch = Float.NaN;
 
     public KillAura() {
         super("KillAura", false);
@@ -148,6 +164,7 @@ public class KillAura extends Module {
         this.silverfish = new BooleanProperty("Silverfish", false);
         this.teams = new BooleanProperty("Teams", true);
         this.showTarget = new ModeProperty("Show Target", 0, new String[]{"None", "Default", "Hud", "Scan"});
+        this.heldItemOrbit = new BooleanProperty("Held Item Orbit", false);
     }
 
     public FloatProperty scanThickness = new FloatProperty("ScanThickness", 0.6F, 0.1F, 2.5F, () -> showTarget.getValue() == 3);
@@ -352,6 +369,128 @@ public class KillAura extends Module {
         return this.target != null ? this.target.getEntity() : null;
     }
 
+    private boolean usesAuraRotations() {
+        return this.rotations.getValue() == 2 || this.rotations.getValue() == 3;
+    }
+
+    private boolean isSameTarget(EntityLivingBase first, EntityLivingBase second) {
+        if (first == second) {
+            return true;
+        }
+        return first != null && second != null && first.getEntityId() == second.getEntityId();
+    }
+
+    private void setTarget(AttackData nextTarget) {
+        EntityLivingBase previousEntity = this.getTarget();
+        EntityLivingBase nextEntity = nextTarget == null ? null : nextTarget.getEntity();
+        if (!this.isSameTarget(previousEntity, nextEntity)) {
+            if (previousEntity != null && nextEntity != null) {
+                this.targetSwitchSmoothTicks = TARGET_SWITCH_SMOOTH_TICKS;
+                this.releaseSmoothTicks = 0;
+            } else if (previousEntity != null) {
+                this.startReleaseSmoothing();
+            } else {
+                this.targetSwitchSmoothTicks = 0;
+                this.releaseSmoothTicks = 0;
+            }
+        }
+        this.target = nextTarget;
+    }
+
+    private void startReleaseSmoothing() {
+        this.targetSwitchSmoothTicks = 0;
+        if (this.usesAuraRotations() && !Float.isNaN(this.lastAuraYaw) && !Float.isNaN(this.lastAuraPitch)) {
+            this.releaseSmoothTicks = RELEASE_SMOOTH_TICKS;
+        } else {
+            this.releaseSmoothTicks = 0;
+        }
+    }
+
+    private void resetRotationSmoothing() {
+        this.targetSwitchSmoothTicks = 0;
+        this.releaseSmoothTicks = 0;
+        this.lastAuraYaw = Float.NaN;
+        this.lastAuraPitch = Float.NaN;
+    }
+
+    private float getConfiguredSmoothFactor() {
+        return MathHelper.clamp_float((float) this.smoothing.getValue() / 100.0F, 0.0F, 1.0F);
+    }
+
+    private float getTransientAngleStep(float minStep, float maxStep) {
+        return Math.max(1.0F, MathHelper.clamp_float((float) this.angleStep.getValue(), minStep, maxStep) + RandomUtil.nextFloat(-3.0F, 3.0F));
+    }
+
+    private float getTransientSmoothFactor(float minSmoothing) {
+        return MathHelper.clamp_float(Math.max(this.getConfiguredSmoothFactor(), minSmoothing), minSmoothing, TRANSIENT_MAX_SMOOTHING);
+    }
+
+    private float[] getRotationsToAngles(float currentYaw, float currentPitch, float targetYaw, float targetPitch, float maxAngle, float smoothFactor) {
+        float yawDelta = MathHelper.wrapAngleTo180_float(targetYaw - currentYaw);
+        float pitchDelta = MathHelper.clamp_float(targetPitch - currentPitch, -180.0F, 180.0F);
+        yawDelta = Math.abs(yawDelta) <= 1.0F ? 0.0F : RotationUtil.smoothAngle(RotationUtil.clampAngle(yawDelta, maxAngle), smoothFactor);
+        pitchDelta = Math.abs(pitchDelta) <= 1.0F ? 0.0F : RotationUtil.smoothAngle(RotationUtil.clampAngle(pitchDelta, maxAngle), smoothFactor);
+        return new float[]{
+                RotationUtil.quantizeAngle(currentYaw + yawDelta),
+                RotationUtil.quantizeAngle(MathHelper.clamp_float(currentPitch + pitchDelta, -90.0F, 90.0F))
+        };
+    }
+
+    private void applyAuraRotation(UpdateEvent event, float yaw, float pitch, boolean forceView) {
+        event.setRotation(yaw, pitch, 1);
+        this.lastAuraYaw = yaw;
+        this.lastAuraPitch = pitch;
+        if (forceView) {
+            Myau.rotationManager.setRotation(yaw, pitch, 1, true);
+        }
+        if (this.moveFix.getValue() != 0 || this.rotations.getValue() == 3) {
+            event.setPervRotation(yaw, 1);
+        }
+    }
+
+    private void applyTargetRotation(UpdateEvent event) {
+        if (!this.usesAuraRotations() || this.target == null) {
+            return;
+        }
+        boolean switching = this.targetSwitchSmoothTicks > 0;
+        float maxAngle = switching
+                ? this.getTransientAngleStep(TARGET_SWITCH_MIN_STEP, TARGET_SWITCH_MAX_STEP)
+                : (float) this.angleStep.getValue() + RandomUtil.nextFloat(-5.0F, 5.0F);
+        float smoothFactor = switching ? this.getTransientSmoothFactor(TARGET_SWITCH_MIN_SMOOTHING) : this.getConfiguredSmoothFactor();
+        float[] rotations = RotationUtil.getRotationsToBox(this.target.getBox(), event.getYaw(), event.getPitch(), maxAngle, smoothFactor);
+        this.applyAuraRotation(event, rotations[0], rotations[1], this.rotations.getValue() == 3);
+        this.releaseSmoothTicks = 0;
+        if (switching) {
+            this.targetSwitchSmoothTicks--;
+        }
+    }
+
+    private void applyReleaseRotation(UpdateEvent event) {
+        if (this.releaseSmoothTicks <= 0) {
+            return;
+        }
+        if (!this.usesAuraRotations() || mc.thePlayer == null) {
+            this.releaseSmoothTicks = 0;
+            return;
+        }
+        float targetYaw = mc.thePlayer.rotationYaw;
+        float targetPitch = mc.thePlayer.rotationPitch;
+        float[] rotations = this.getRotationsToAngles(
+                event.getYaw(),
+                event.getPitch(),
+                targetYaw,
+                targetPitch,
+                this.getTransientAngleStep(RELEASE_MIN_STEP, RELEASE_MAX_STEP),
+                this.getTransientSmoothFactor(RELEASE_MIN_SMOOTHING)
+        );
+        this.applyAuraRotation(event, rotations[0], rotations[1], false);
+        this.releaseSmoothTicks--;
+        if (Math.abs(MathHelper.wrapAngleTo180_float(targetYaw - rotations[0])) <= 1.0F
+                && Math.abs(targetPitch - rotations[1]) <= 1.0F) {
+            this.releaseSmoothTicks = 0;
+        }
+    }
+
     public boolean isAttackAllowed() {
         Scaffold scaffold = (Scaffold) Myau.moduleManager.getModule(Scaffold.class);
         if (scaffold.isEnabled()) {
@@ -379,6 +518,14 @@ public class KillAura extends Module {
 
     public boolean isPlayerBlocking() {
         return (mc.thePlayer.isUsingItem() || this.blockingState) && ItemUtil.isHoldingSword();
+    }
+
+    private boolean isLegitAutoBlockManualUse() {
+        return this.autoBlock.getValue() == 3
+                && ItemUtil.isHoldingSword()
+                && PlayerUtil.isUsingItem()
+                && !Myau.playerStateManager.digging
+                && !Myau.playerStateManager.placing;
     }
 
     @EventTarget(Priority.LOW)
@@ -488,35 +635,12 @@ public class KillAura extends Module {
                             }
                             break;
                         case 3:
-                            if (this.hasValidTarget()) {
-                                if (!Myau.playerStateManager.digging && !Myau.playerStateManager.placing) {
-                                    switch (this.blockTick) {
-                                        case 0:
-                                            if (!this.isPlayerBlocking()) {
-                                                swap = true;
-                                            }
-                                            this.blockTick = 1;
-                                            break;
-                                        case 1:
-                                            if (this.isPlayerBlocking()) {
-                                                this.stopBlock();
-                                                attack = false;
-                                            }
-                                            if (this.attackDelayMS <= 50L) {
-                                                this.blockTick = 0;
-                                            }
-                                            break;
-                                        default:
-                                            this.blockTick = 0;
-                                    }
-                                }
-                                Myau.blinkManager.setBlinkState(false, BlinkModules.AUTO_BLOCK);
-                                this.isBlocking = true;
-                                this.fakeBlockState = false;
-                            } else {
-                                Myau.blinkManager.setBlinkState(false, BlinkModules.AUTO_BLOCK);
-                                this.isBlocking = false;
-                                this.fakeBlockState = false;
+                            Myau.blinkManager.setBlinkState(false, BlinkModules.AUTO_BLOCK);
+                            this.isBlocking = false;
+                            this.fakeBlockState = false;
+                            this.blockTick = 0;
+                            if (this.hasValidTarget() && this.isLegitAutoBlockManualUse()) {
+                                attack = false;
                             }
                             break;
                         case 4:
@@ -636,22 +760,7 @@ public class KillAura extends Module {
                 }
                 boolean attacked = false;
                 if (this.isBoxInSwingRange(this.target.getBox())) {
-                    if (this.rotations.getValue() == 2 || this.rotations.getValue() == 3) {
-                        float[] rotations = RotationUtil.getRotationsToBox(
-                                this.target.getBox(),
-                                event.getYaw(),
-                                event.getPitch(),
-                                (float) this.angleStep.getValue() + RandomUtil.nextFloat(-5.0F, 5.0F),
-                                (float) this.smoothing.getValue() / 100.0F
-                        );
-                        event.setRotation(rotations[0], rotations[1], 1);
-                        if (this.rotations.getValue() == 3) {
-                            Myau.rotationManager.setRotation(rotations[0], rotations[1], 1, true);
-                        }
-                        if (this.moveFix.getValue() != 0 || this.rotations.getValue() == 3) {
-                            event.setPervRotation(rotations[0], 1);
-                        }
-                    }
+                    this.applyTargetRotation(event);
                     if (attack) {
                         attacked = this.performAttack(event.getNewYaw(), event.getNewPitch());
                     }
@@ -668,6 +777,9 @@ public class KillAura extends Module {
                     Myau.blinkManager.setBlinkState(true, BlinkModules.AUTO_BLOCK);
                 }
             }
+        }
+        if (event.getType() == EventType.PRE && (!this.isEnabled() || this.target == null)) {
+            this.applyReleaseRotation(event);
         }
         if (event.getType() == EventType.POST && this.isEnabled()) {
             if (postSwap) {
@@ -708,7 +820,7 @@ public class KillAura extends Module {
                             }
                         }
                         if (targets.isEmpty()) {
-                            this.target = null;
+                            this.setTarget(null);
                         } else {
                             if (targets.stream().anyMatch(this::isInSwingRange)) {
                                 targets.removeIf(entityLivingBase -> !this.isInSwingRange(entityLivingBase));
@@ -747,15 +859,15 @@ public class KillAura extends Module {
                             if (this.mode.getValue() == 0 || this.switchTick >= targets.size()) {
                                 this.switchTick = 0;
                             }
-                            this.target = new AttackData(targets.get(this.switchTick));
+                            this.setTarget(new AttackData(targets.get(this.switchTick)));
                         }
                     }
                     if (this.target != null) {
-                        this.target = new AttackData(this.target.getEntity());
+                        this.setTarget(new AttackData(this.target.getEntity()));
                     }
                     break;
                 case POST:
-                    if (this.isPlayerBlocking() && !mc.thePlayer.isBlocking()) {
+                    if (!this.isLegitAutoBlockManualUse() && this.isPlayerBlocking() && !mc.thePlayer.isBlocking()) {
                         mc.thePlayer.setItemInUse(mc.thePlayer.getHeldItem(), mc.thePlayer.getHeldItem().getMaxItemUseDuration());
                     }
             }
@@ -817,6 +929,9 @@ public class KillAura extends Module {
             }
             if (this.showTarget.getValue() == 3) {
                 renderScan(event);
+            }
+            if (this.heldItemOrbit.getValue()) {
+                this.renderHeldItemOrbit(event);
             }
         }
     }
@@ -910,6 +1025,57 @@ public class KillAura extends Module {
         GlStateManager.popMatrix();
     }
 
+    private void renderHeldItemOrbit(Render3DEvent event) {
+        if (target == null || mc.thePlayer == null || !this.isAttackAllowed()) {
+            return;
+        }
+
+        EntityLivingBase entity = target.getEntity();
+        if (!TeamUtil.isEntityLoaded(entity)) {
+            return;
+        }
+
+        ItemStack heldItem = mc.thePlayer.getHeldItem();
+        if (heldItem == null) {
+            return;
+        }
+
+        double renderPosX = ((IAccessorRenderManager) mc.getRenderManager()).getRenderPosX();
+        double renderPosY = ((IAccessorRenderManager) mc.getRenderManager()).getRenderPosY();
+        double renderPosZ = ((IAccessorRenderManager) mc.getRenderManager()).getRenderPosZ();
+        Vec3 interpolated = interpolate(
+                new Vec3(entity.lastTickPosX, entity.lastTickPosY, entity.lastTickPosZ),
+                entity.getPositionVector(),
+                event.getPartialTicks()
+        );
+
+        double angle = (double) System.currentTimeMillis() / 260.0;
+        double radius = Math.max(0.65, (double) entity.width * 0.9 + 0.25);
+        double worldX = interpolated.xCoord + Math.cos(angle) * radius;
+        double worldY = interpolated.yCoord + (double) entity.height * 0.62 + Math.sin(angle * 1.4) * 0.08;
+        double worldZ = interpolated.zCoord + Math.sin(angle) * radius;
+
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(worldX - renderPosX, worldY - renderPosY, worldZ - renderPosZ);
+        GlStateManager.rotate((float) Math.toDegrees(-angle) + 90.0F, 0.0F, 1.0F, 0.0F);
+        GlStateManager.rotate(25.0F, 1.0F, 0.0F, 0.0F);
+        GlStateManager.rotate((float) (System.currentTimeMillis() % 3600L) / 10.0F, 0.0F, 0.0F, 1.0F);
+        GlStateManager.scale(0.65F, 0.65F, 0.65F);
+        GlStateManager.enableDepth();
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableBlend();
+        GlStateManager.enableRescaleNormal();
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+        RenderHelper.enableStandardItemLighting();
+        mc.getRenderItem().renderItem(heldItem, ItemCameraTransforms.TransformType.THIRD_PERSON);
+        RenderHelper.disableStandardItemLighting();
+        GlStateManager.disableRescaleNormal();
+        GlStateManager.disableBlend();
+        GlStateManager.enableDepth();
+        GlStateManager.resetColor();
+        GlStateManager.popMatrix();
+    }
+
     @EventTarget
     public void onLeftClick(LeftClickMouseEvent event) {
         if (this.isBlocking) {
@@ -926,7 +1092,7 @@ public class KillAura extends Module {
         if (this.isBlocking) {
             event.setCancelled(true);
         } else {
-            if (this.isEnabled() && this.target != null && this.canAttack()) {
+            if (this.isEnabled() && this.target != null && this.canAttack() && !this.isLegitAutoBlockManualUse()) {
                 event.setCancelled(true);
             }
         }
@@ -957,10 +1123,13 @@ public class KillAura extends Module {
         this.hitRegistered = false;
         this.attackDelayMS = 0L;
         this.blockTick = 0;
+        this.resetRotationSmoothing();
     }
 
     @Override
     public void onDisabled() {
+        this.startReleaseSmoothing();
+        this.target = null;
         Myau.blinkManager.setBlinkState(false, BlinkModules.AUTO_BLOCK);
         this.blockingState = false;
         this.isBlocking = false;

@@ -202,6 +202,31 @@ public class RenderUtil {
         GlStateManager.resetColor();
     }
 
+    public static void drawRoundedOutlineRect(float x, float y, float width, float height, float radius, float lineWidth, int backgroundColor, int lineColor) {
+        RenderUtil.drawRoundedRect(x, y, width, height, radius, backgroundColor);
+        if (lineColor == 0 || width <= 0.0F || height <= 0.0F) {
+            return;
+        }
+
+        radius = Math.min(Math.max(radius, 0.0F), Math.min(width, height) / 2.0F);
+
+        GlStateManager.enableBlend();
+        GlStateManager.disableTexture2D();
+        GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+        RenderUtil.setColor(lineColor);
+        GL11.glLineWidth(lineWidth);
+        GL11.glEnable(GL11.GL_LINE_SMOOTH);
+        GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        GL11.glBegin(GL11.GL_LINE_LOOP);
+        RenderUtil.addRoundedRectVertices(x, y, width, height, radius);
+        GL11.glEnd();
+        GL11.glDisable(GL11.GL_LINE_SMOOTH);
+        GL11.glLineWidth(2.0f);
+        GlStateManager.enableTexture2D();
+        GlStateManager.disableBlend();
+        GlStateManager.resetColor();
+    }
+
     public static void drawLine(float x1, float y1, float x2, float y2, float lineWidth, int color) {
         RenderUtil.setColor(color);
         GL11.glLineWidth(lineWidth);
@@ -577,51 +602,28 @@ public class RenderUtil {
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
         GlStateManager.color(r, g, b, a);
 
-        Tessellator tessellator = Tessellator.getInstance();
-        WorldRenderer worldrenderer = tessellator.getWorldRenderer();
-        worldrenderer.begin(7, DefaultVertexFormats.POSITION);
-
-        int segments = 16;
-        float step = (float) (Math.PI * 2 / segments);
-
-        for (int i = 0; i <= segments / 4; i++) {
-            float angle = (float) (Math.PI / 2 + i * step);
-            float dx = (float) Math.cos(angle) * radius;
-            float dy = (float) Math.sin(angle) * radius;
-            float px = x + radius - dx;
-            float py = y + radius - dy;
-            worldrenderer.pos(px, py, 0).endVertex();
-        }
-        for (int i = 0; i <= segments / 4; i++) {
-            float angle = (float) (i * step);
-            float dx = (float) Math.cos(angle) * radius;
-            float dy = (float) Math.sin(angle) * radius;
-            float px = x + width - radius + dx;
-            float py = y + radius - dy;
-            worldrenderer.pos(px, py, 0).endVertex();
-        }
-        for (int i = 0; i <= segments / 4; i++) {
-            float angle = (float) (Math.PI / 2 + i * step);
-            float dx = (float) Math.cos(angle) * radius;
-            float dy = (float) Math.sin(angle) * radius;
-            float px = x + width - radius + dy;
-            float py = y + height - radius + dx;
-            worldrenderer.pos(px, py, 0).endVertex();
-        }
-        for (int i = 0; i <= segments / 4; i++) {
-            float angle = (float) (i * step);
-            float dx = (float) Math.cos(angle) * radius;
-            float dy = (float) Math.sin(angle) * radius;
-            float px = x + radius - dy;
-            float py = y + height - radius + dx;
-            worldrenderer.pos(px, py, 0).endVertex();
-        }
-
-        tessellator.draw();
+        GL11.glBegin(GL11.GL_POLYGON);
+        RenderUtil.addRoundedRectVertices(x, y, width, height, radius);
+        GL11.glEnd();
 
         GlStateManager.enableTexture2D();
         GlStateManager.disableBlend();
         GlStateManager.resetColor();
+    }
+
+    private static void addRoundedRectVertices(float x, float y, float width, float height, float radius) {
+        int segments = 6;
+        RenderUtil.addArcVertices(x + width - radius, y + radius, radius, -90.0F, 0.0F, segments);
+        RenderUtil.addArcVertices(x + width - radius, y + height - radius, radius, 0.0F, 90.0F, segments);
+        RenderUtil.addArcVertices(x + radius, y + height - radius, radius, 90.0F, 180.0F, segments);
+        RenderUtil.addArcVertices(x + radius, y + radius, radius, 180.0F, 270.0F, segments);
+    }
+
+    private static void addArcVertices(float centerX, float centerY, float radius, float startAngle, float endAngle, int segments) {
+        for (int i = 0; i <= segments; i++) {
+            float angle = (float) Math.toRadians(startAngle + (endAngle - startAngle) * (float) i / (float) segments);
+            GL11.glVertex2f(centerX + (float) Math.cos(angle) * radius, centerY + (float) Math.sin(angle) * radius);
+        }
     }
 
     public static Framebuffer createFrameBuffer(Framebuffer framebuffer, boolean depth) {

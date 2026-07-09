@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 
 public class HUD extends Module {
     private static final Minecraft mc = Minecraft.getMinecraft();
+    private static final float ROW_RADIUS = 3.0F;
     private List<Module> activeModules = new ArrayList<>();
     public final ModeProperty colorMode = new ModeProperty(
             "color", 3, new String[]{"RAINBOW", "CHROMA", "ASTOLFO", "CUSTOM1", "CUSTOM12", "CUSTOM123"}
@@ -143,6 +144,10 @@ public class HUD extends Module {
         );
     }
 
+    private int withAlpha(int color, int alpha) {
+        return ColorUtil.scale(new Color(color), 1.0F, Math.min(Math.max(alpha, 0), 255)).getRGB();
+    }
+
     @EventTarget
     public void onTick(TickEvent event) {
         if (this.isEnabled() && event.getType() == EventType.POST) {
@@ -188,53 +193,38 @@ public class HUD extends Module {
                 String[] moduleSuffix = this.getModuleSuffix(module);
                 float totalWidth = (float) (this.calculateStringWidth(moduleName, moduleSuffix) - (this.shadow.getValue() ? 0 : 1));
                 int color = this.getColor(l, offset).getRGB();
+                float anchorX = x / this.scale.getValue();
+                float textX = anchorX - (this.posX.getValue() == 1 ? totalWidth : 0.0F);
+                float textY = y / this.scale.getValue() + (!this.shadow.getValue() && this.posY.getValue() == 1 ? 1.0F : 0.0F);
+                float rowLeft = textX - 5.0F;
+                float rowRight = textX + totalWidth + 5.0F;
+                float rowTop = textY - 1.0F;
+                float rowBottom = textY + height + (this.shadow.getValue() ? 1.0F : 0.0F);
+                float rowHeight = rowBottom - rowTop;
                 RenderUtil.enableRenderState();
                 if (this.background.getValue() > 0) {
-                    RenderUtil.drawRect(
-                            x / this.scale.getValue() - 1.0F - (this.posX.getValue() == 0 ? 0.0F : totalWidth),
-                            y / this.scale.getValue() - (this.posY.getValue() == 0 ? (offset == 0L ? 1.0F : 0.0F) : (this.shadow.getValue() ? 1.0F : 0.0F)),
-                            x / this.scale.getValue() + 1.0F + (this.posX.getValue() == 0 ? totalWidth : 0.0F),
-                            y / this.scale.getValue() + height + (this.posY.getValue() == 0 ? (this.shadow.getValue() ? 1.0F : 0.0F) : (offset == 0L ? 1.0F : 0.0F)),
-                            new Color(0.0F, 0.0F, 0.0F, this.background.getValue().floatValue() / 100.0F).getRGB()
-                    );
+                    int rowBackground = new Color(0.0F, 0.0F, 0.0F, this.background.getValue().floatValue() / 100.0F).getRGB();
+                    RenderUtil.drawRoundedRect(rowLeft + 1.0F, rowTop + 1.0F, rowRight - rowLeft, rowHeight, ROW_RADIUS, new Color(0, 0, 0, 45).getRGB());
+                    RenderUtil.drawRoundedRect(rowLeft, rowTop, rowRight - rowLeft, rowHeight, ROW_RADIUS, rowBackground);
+                    RenderUtil.drawRoundedRect(rowLeft + 3.0F, rowTop, rowRight - rowLeft - 6.0F, 1.0F, 0.5F, this.withAlpha(color, 35));
                 }
                 if (this.showBar.getValue()) {
-                    if (this.shadow.getValue()) {
-                        RenderUtil.drawRect(
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -3.0F : 1.0F),
-                                y / this.scale.getValue() - (this.posY.getValue() == 0 ? (offset == 0L ? 1.0F : 0.0F) : 1.0F),
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -2.0F : 2.0F),
-                                y / this.scale.getValue() + height + (this.posY.getValue() == 0 ? 1.0F : (offset == 0L ? 1.0F : 0.0F)),
-                                color
-                        );
-                        RenderUtil.drawRect(
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -2.0F : 2.0F),
-                                y / this.scale.getValue() - (this.posY.getValue() == 0 ? (offset == 0L ? 1.0F : 0.0F) : 1.0F),
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -1.0F : 3.0F),
-                                y / this.scale.getValue() + height + (this.posY.getValue() == 0 ? 1.0F : (offset == 0L ? 1.0F : 0.0F)),
-                                (color & 16579836) >> 2 | color & 0xFF000000
-                        );
-                    } else {
-                        RenderUtil.drawRect(
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -2.0F : 1.0F),
-                                y / this.scale.getValue() - (this.posY.getValue() == 0 ? (offset == 0L ? 1.0F : 0.0F) : 0.0F),
-                                x / this.scale.getValue() + (this.posX.getValue() == 0 ? -1.0F : 2.0F),
-                                y / this.scale.getValue() + height + (this.posY.getValue() == 0 ? 0.0F : (offset == 0L ? 1.0F : 0.0F)),
-                                color
-                        );
-                    }
+                    float accentX = this.posX.getValue() == 0 ? rowLeft : rowRight - 2.0F;
+                    float shadeX = this.posX.getValue() == 0 ? rowLeft + 2.0F : rowRight - 3.0F;
+                    RenderUtil.drawRoundedRect(accentX, rowTop, 2.0F, rowHeight, 1.0F, this.withAlpha(color, 230));
+                    RenderUtil.drawRoundedRect(shadeX, rowTop, 1.0F, rowHeight, 0.5F, ColorUtil.scale(new Color(color), 0.35F, 170).getRGB());
                 }
                 RenderUtil.disableRenderState();
                 GlStateManager.disableDepth();
                 if (this.shadow.getValue()) {
                     mc.fontRendererObj
-                            .drawStringWithShadow(moduleName, x / this.scale.getValue() - (this.posX.getValue() == 1 ? totalWidth : 0.0F), y / this.scale.getValue(), color);
+                            .drawStringWithShadow(moduleName, textX, textY, color);
                 } else {
                     mc.fontRendererObj
                             .drawString(
                                     moduleName,
-                                    x / this.scale.getValue() - (this.posX.getValue() == 1 ? totalWidth : 0.0F),
-                                    y / this.scale.getValue() + (this.posY.getValue() == 1 ? 1.0F : 0.0F),
+                                    textX,
+                                    textY,
                                     color,
                                     false
                             );
@@ -246,16 +236,16 @@ public class HUD extends Module {
                             mc.fontRendererObj
                                     .drawStringWithShadow(
                                             string,
-                                            x / this.scale.getValue() - (this.posX.getValue() == 1 ? totalWidth : 0.0F) + width,
-                                            y / this.scale.getValue(),
+                                            textX + width,
+                                            textY,
                                             ChatColors.GRAY.toAwtColor()
                                     );
                         } else {
                             mc.fontRendererObj
                                     .drawString(
                                             string,
-                                            x / this.scale.getValue() - (this.posX.getValue() == 1 ? totalWidth : 0.0F) + width,
-                                            y / this.scale.getValue() + (this.posY.getValue() == 1 ? 1.0F : 0.0F),
+                                            textX + width,
+                                            textY,
                                             ChatColors.GRAY.toAwtColor(),
                                             false
                                     );
@@ -263,7 +253,7 @@ public class HUD extends Module {
                         width += (float) mc.fontRendererObj.getStringWidth(string) + (this.shadow.getValue() ? 3.0F : 2.0F);
                     }
                 }
-                y += (height + (this.shadow.getValue() ? 1.0F : 0.0F)) * this.scale.getValue() * (this.posY.getValue() == 0 ? 1.0F : -1.0F);
+                y += (height + (this.shadow.getValue() ? 2.0F : 1.0F)) * this.scale.getValue() * (this.posY.getValue() == 0 ? 1.0F : -1.0F);
                 offset++;
             }
             if (this.blinkTimer.getValue()) {

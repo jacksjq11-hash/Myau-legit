@@ -9,6 +9,8 @@ import myau.module.Module;
 import myau.module.modules.*;
 import myau.ui.components.BindComponent;
 import myau.ui.components.CategoryComponent;
+import myau.util.ColorUtil;
+import myau.util.RenderUtil;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
 import org.lwjgl.input.Mouse;
@@ -23,6 +25,8 @@ import java.util.List;
 
 public class ClickGui extends GuiScreen {
     private static ClickGui instance;
+    private static final int HUD_EDITOR_BUTTON_SIZE = 24;
+    private static final int HUD_EDITOR_BUTTON_MARGIN = 8;
     private final File configFile = new File("./config/Myau/", "clickgui.txt");
     private final ArrayList<CategoryComponent> categoryList;
 
@@ -203,6 +207,45 @@ public class ClickGui extends GuiScreen {
         return getFontRenderer().FONT_HEIGHT;
     }
 
+    private int getHudEditorButtonX() {
+        return this.width - HUD_EDITOR_BUTTON_MARGIN - HUD_EDITOR_BUTTON_SIZE;
+    }
+
+    private int getHudEditorButtonY() {
+        return this.height - HUD_EDITOR_BUTTON_MARGIN - HUD_EDITOR_BUTTON_SIZE;
+    }
+
+    private boolean isHudEditorButtonHovered(int mouseX, int mouseY) {
+        int buttonX = this.getHudEditorButtonX();
+        int buttonY = this.getHudEditorButtonY();
+        return mouseX >= buttonX && mouseX <= buttonX + HUD_EDITOR_BUTTON_SIZE
+                && mouseY >= buttonY && mouseY <= buttonY + HUD_EDITOR_BUTTON_SIZE;
+    }
+
+    private int getHudAccentColor() {
+        HUD hud = (HUD) Myau.moduleManager.getModule(HUD.class);
+        if (hud != null) {
+            return hud.getColor(System.currentTimeMillis()).getRGB();
+        }
+        return new Color(60, 162, 253).getRGB();
+    }
+
+    private void drawHudEditorButton(int mouseX, int mouseY) {
+        int buttonX = this.getHudEditorButtonX();
+        int buttonY = this.getHudEditorButtonY();
+        boolean hovered = this.isHudEditorButtonHovered(mouseX, mouseY);
+        int accent = this.getHudAccentColor();
+        int background = new Color(0, 0, 0, hovered ? 190 : 150).getRGB();
+        int outline = hovered ? accent : ColorUtil.scale(new Color(accent), 1.0F, 145).getRGB();
+
+        RenderUtil.drawRoundedOutlineRect(buttonX, buttonY, HUD_EDITOR_BUTTON_SIZE, HUD_EDITOR_BUTTON_SIZE, 5.0F, 1.25F, background, outline);
+        RenderUtil.enableRenderState();
+        RenderUtil.drawLine((float) buttonX + 7.0F, (float) buttonY + 17.0F, (float) buttonX + 16.0F, (float) buttonY + 8.0F, 3.0F, new Color(235, 235, 235, 235).getRGB());
+        RenderUtil.disableRenderState();
+        RenderUtil.drawRoundedRect((float) buttonX + 14.0F, (float) buttonY + 5.0F, 6.0F, 6.0F, 1.5F, accent);
+        RenderUtil.drawRoundedRect((float) buttonX + 5.0F, (float) buttonY + 16.0F, 5.0F, 3.0F, 1.0F, new Color(235, 235, 235, 210).getRGB());
+    }
+
     @Override
     public void initGui() {
         super.initGui();
@@ -233,10 +276,17 @@ public class ClickGui extends GuiScreen {
                 category.onScroll(x, y, scrollDir);
             }
         }
+
+        this.drawHudEditorButton(x, y);
     }
 
     @Override
     public void mouseClicked(int x, int y, int mouseButton) {
+        if (mouseButton == 0 && this.isHudEditorButtonHovered(x, y)) {
+            this.mc.displayGuiScreen(new HudEditorGui());
+            return;
+        }
+
         for (CategoryComponent category : categoryList) {
             category.updateAllOffsets();
         }

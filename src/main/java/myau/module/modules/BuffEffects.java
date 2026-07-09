@@ -9,6 +9,9 @@ import myau.property.properties.FloatProperty;
 import myau.property.properties.IntProperty;
 import myau.property.properties.ModeProperty;
 import myau.property.properties.PercentProperty;
+import myau.ui.HudEditable;
+import myau.ui.HudEditorGui;
+import myau.util.ColorUtil;
 import myau.util.RenderUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -27,19 +30,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class BuffEffects extends Module {
+public class BuffEffects extends Module implements HudEditable {
     private static final Minecraft mc = Minecraft.getMinecraft();
     private static final ResourceLocation INVENTORY_TEXTURE = new ResourceLocation("textures/gui/container/inventory.png");
-    private static final float HEIGHT = 27.0F;
-    private static final float GAP = 3.0F;
+    private static final float HEIGHT = 31.0F;
+    private static final float GAP = 4.0F;
+    private static final float RADIUS = 4.0F;
+    private static final int EDITOR_ROWS = 3;
     private final Map<Integer, Integer> maxEffectDurations = new HashMap<>();
 
     public final ModeProperty color = new ModeProperty("color", 1, new String[]{"DEFAULT", "HUD"});
     public final ModeProperty posX = new ModeProperty("position-x", 2, new String[]{"LEFT", "MIDDLE", "RIGHT"});
     public final ModeProperty posY = new ModeProperty("position-y", 0, new String[]{"TOP", "MIDDLE", "BOTTOM"});
     public final FloatProperty scale = new FloatProperty("scale", 1.0F, 0.5F, 1.5F);
-    public final IntProperty offX = new IntProperty("offset-x", 8, -255, 255);
-    public final IntProperty offY = new IntProperty("offset-y", 120, -255, 255);
+    public final IntProperty offX = new IntProperty("offset-x", 8, -2000, 2000);
+    public final IntProperty offY = new IntProperty("offset-y", 120, -2000, 2000);
     public final PercentProperty background = new PercentProperty("background", 25);
     public final BooleanProperty outline = new BooleanProperty("outline", false);
     public final BooleanProperty shadow = new BooleanProperty("shadow", true);
@@ -85,7 +90,11 @@ public class BuffEffects extends Module {
                 (float) mc.fontRendererObj.getStringWidth(this.getPotionName(effect)),
                 (float) mc.fontRendererObj.getStringWidth(this.getDuration(effect))
         );
-        return Math.max(95.0F, 29.0F + contentWidth);
+        return Math.max(124.0F, 40.0F + contentWidth);
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return ColorUtil.scale(new Color(color), 1.0F, Math.min(Math.max(alpha, 0), 255)).getRGB();
     }
 
     private int getEffectKey(PotionEffect effect) {
@@ -115,19 +124,31 @@ public class BuffEffects extends Module {
     }
 
     private void drawEffect(PotionEffect effect, float y) {
+        this.drawEffect(effect, y, this.getDurationProgress(effect));
+    }
+
+    private void drawEffect(PotionEffect effect, float y, float progress) {
         int color = this.getPotionColor(effect);
         float width = this.getEffectWidth(effect);
-        float progress = this.getDurationProgress(effect);
-        float barWidth = (width - 29.0F) * progress;
+        float trackX = 31.0F;
+        float trackY = HEIGHT - 6.0F;
+        float trackWidth = width - trackX - 5.0F;
+        float barWidth = trackWidth * progress;
         int backgroundColor = new Color(0.0F, 0.0F, 0.0F, this.background.getValue().floatValue() / 100.0F).getRGB();
-        int outlineColor = this.outline.getValue() ? color | 0xFF000000 : new Color(0, 0, 0, 0).getRGB();
+        int outlineColor = this.outline.getValue() ? this.withAlpha(color, 220) : new Color(0, 0, 0, 0).getRGB();
+        String potionName = mc.fontRendererObj.trimStringToWidth(this.getPotionName(effect), (int) (width - 36.0F));
+        String duration = this.getDuration(effect);
 
         GlStateManager.pushMatrix();
         GlStateManager.translate(0.0F, y, 0.0F);
         RenderUtil.enableRenderState();
-        RenderUtil.drawOutlineRect(0.0F, 0.0F, width, HEIGHT, 1.5F, backgroundColor, outlineColor);
-        RenderUtil.drawRect(27.0F, 22.0F, width - 2.0F, 25.0F, new Color(color).darker().getRGB());
-        RenderUtil.drawRect(27.0F, 22.0F, 27.0F + barWidth, 25.0F, color | 0xFF000000);
+        RenderUtil.drawRoundedRect(1.0F, 2.0F, width, HEIGHT, RADIUS, new Color(0, 0, 0, 50).getRGB());
+        RenderUtil.drawRoundedOutlineRect(0.0F, 0.0F, width, HEIGHT, RADIUS, 1.25F, backgroundColor, outlineColor);
+        RenderUtil.drawRoundedRect(3.0F, 4.0F, 2.0F, HEIGHT - 8.0F, 1.0F, this.withAlpha(color, 210));
+        RenderUtil.drawRoundedRect(5.0F, 6.0F, 20.0F, 20.0F, 3.0F, new Color(0, 0, 0, 70).getRGB());
+        RenderUtil.drawRoundedRect(6.0F, 1.0F, width - 12.0F, 1.0F, 0.5F, this.withAlpha(color, 45));
+        RenderUtil.drawRoundedRect(trackX, trackY, trackWidth, 3.0F, 1.5F, this.withAlpha(color, 65));
+        RenderUtil.drawRoundedRect(trackX, trackY, barWidth, 3.0F, 1.5F, this.withAlpha(color, 235));
         RenderUtil.disableRenderState();
 
         Potion potion = Potion.potionTypes[effect.getPotionID()];
@@ -137,8 +158,8 @@ public class BuffEffects extends Module {
             GlStateManager.enableTexture2D();
             mc.getTextureManager().bindTexture(INVENTORY_TEXTURE);
             Gui.drawModalRectWithCustomSizedTexture(
-                    4,
-                    5,
+                    6,
+                    7,
                     icon % 8 * 18,
                     198 + icon / 8 * 18,
                     18,
@@ -151,8 +172,8 @@ public class BuffEffects extends Module {
         GlStateManager.disableDepth();
         GlStateManager.enableBlend();
         GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        mc.fontRendererObj.drawString(this.getPotionName(effect), 29.0F, 3.0F, -1, this.shadow.getValue());
-        mc.fontRendererObj.drawString(this.getDuration(effect), 29.0F, 13.0F, color | 0xFF000000, this.shadow.getValue());
+        mc.fontRendererObj.drawString(potionName, 31.0F, 5.0F, -1, this.shadow.getValue());
+        mc.fontRendererObj.drawString(duration, 31.0F, 16.0F, color | 0xFF000000, this.shadow.getValue());
         GlStateManager.disableBlend();
         GlStateManager.enableDepth();
         GlStateManager.resetColor();
@@ -161,7 +182,7 @@ public class BuffEffects extends Module {
 
     @EventTarget
     public void onRender2D(Render2DEvent event) {
-        if (!this.isEnabled() || mc.thePlayer == null || mc.gameSettings.showDebugInfo) {
+        if (!this.isEnabled() || mc.thePlayer == null || mc.gameSettings.showDebugInfo || mc.currentScreen instanceof HudEditorGui) {
             return;
         }
 
@@ -175,7 +196,7 @@ public class BuffEffects extends Module {
 
         ScaledResolution resolution = new ScaledResolution(mc);
         float scale = this.scale.getValue();
-        float listWidth = 95.0F;
+        float listWidth = 124.0F;
         for (PotionEffect effect : effects) {
             listWidth = Math.max(listWidth, this.getEffectWidth(effect));
         }
@@ -215,6 +236,63 @@ public class BuffEffects extends Module {
             rowY += HEIGHT + GAP;
         }
         GlStateManager.popMatrix();
+    }
+
+    private List<PotionEffect> getEditorEffects() {
+        List<PotionEffect> effects = new ArrayList<>();
+        effects.add(new PotionEffect(Potion.moveSpeed.id, 2200, 1));
+        effects.add(new PotionEffect(Potion.damageBoost.id, 1600, 0));
+        effects.add(new PotionEffect(Potion.regeneration.id, 900, 0));
+        return effects;
+    }
+
+    @Override
+    public float getHudEditorWidth() {
+        float width = 124.0F;
+        for (PotionEffect effect : this.getEditorEffects()) {
+            width = Math.max(width, this.getEffectWidth(effect));
+        }
+        return width;
+    }
+
+    @Override
+    public float getHudEditorHeight() {
+        return (float) EDITOR_ROWS * HEIGHT + (float) (EDITOR_ROWS - 1) * GAP;
+    }
+
+    @Override
+    public FloatProperty getHudEditorScale() {
+        return this.scale;
+    }
+
+    @Override
+    public ModeProperty getHudEditorPositionX() {
+        return this.posX;
+    }
+
+    @Override
+    public ModeProperty getHudEditorPositionY() {
+        return this.posY;
+    }
+
+    @Override
+    public IntProperty getHudEditorOffsetX() {
+        return this.offX;
+    }
+
+    @Override
+    public IntProperty getHudEditorOffsetY() {
+        return this.offY;
+    }
+
+    @Override
+    public void renderHudEditorPreview() {
+        List<PotionEffect> effects = this.getEditorEffects();
+        float rowY = 0.0F;
+        for (int i = 0; i < effects.size(); i++) {
+            this.drawEffect(effects.get(i), rowY, Math.max(0.25F, 0.85F - (float) i * 0.24F));
+            rowY += HEIGHT + GAP;
+        }
     }
 
     @Override

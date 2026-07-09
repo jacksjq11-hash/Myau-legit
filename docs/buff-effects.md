@@ -1,6 +1,6 @@
 # BuffEffects
 
-`BuffEffects` is a Render category module that displays the local player's active potion effects as a vertical HUD list using the same compact rectangular style as `TargetHUD`.
+`BuffEffects` is a Render category module that displays the local player's active potion effects as a vertical HUD list using the same rounded HUD panel style as `TargetHUD`.
 
 Each row shows:
 

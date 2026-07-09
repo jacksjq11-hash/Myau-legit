@@ -1,22 +1,33 @@
-# OpenMyau-Fix
-[`OpenMyau`](https://github.com/60124808866/OpenMyau), but the original issues have been fixed and bypasses optimized
+# Myau-legit
 
-# Introduction
+Personal hobby fork of the Myau/OpenMyau client codebase. This repository is kept for private tinkering, UI experiments, and local client-side feature changes.
 
-Based on OpenMyau-20250910
+## Base
 
-Fixed the original issues in OpenMyau and added new bypasses(All Skid and AI Code)
+- Base client: [OpenMyau-Fix](https://github.com/Mornly/OpenMyau-Fix)
+- OpenMyau-Fix developer: [Mornly](https://github.com/Mornly)
+- Original upstream: [OpenMyau](https://github.com/60124808866/OpenMyau)
+- Based on: OpenMyau-20250910
 
-Dicord: [https://discord.gg/pRAtANFWSR](https://discord.gg/gAuF2CmJ2F)
+Additional code references kept from the base project:
 
-```
-If you think this is a piece of shit, then you're right.
+- [Leader Client](https://github.com/Mornly/LeaderClient)
+- [OpenMyau-Plus](https://github.com/IamNespola/OpenMyau-Plus)
+- [MyauReborn](https://github.com/Infinity114514/MyauReborn)
 
-If you think it's very useful, then you're also right.
-```
+## Changes In This Fork
 
-# Contributions
+- Renamed the local build output to `MyauLegit`.
+- Restyled `TargetHUD`, `ArmorStatus`, and `BuffEffects` with cleaner rounded panels.
+- Added a ClickGUI paintbrush entry for an in-game HUD position editor.
+- Made draggable HUD sections for `TargetHUD`, `ArmorStatus`, and `BuffEffects`.
+- Added `ArmorStatus` options to hide armor names and durability text, with compact layout handling.
+- Added a `KillAura` held-item orbit visual that renders the local player's held item model around the target.
+- Smoothed `KillAura` rotations when the target changes or the module is disabled, reducing sudden snap-back.
+- Changed `KillAura` AutoBlock `Legit` mode to a manual-use style that only respects the player's real right-click blocking input.
 
-Code reference: [OpenMyau](https://github.com/60124808866/OpenMyau) || [Leader Client](https://github.com/Mornly/LeaderClient) || [OpenMyau-Plus](https://github.com/IamNespola/OpenMyau-Plus) || [MyauReborn](https://github.com/Infinity114514/MyauReborn)
+## Notes
 
-Developer: [Mornly](https://github.com/Mornly)
+This is not an official OpenMyau/OpenMyau-Fix release. It is a personal modified build for experimenting and playing around with the client code.
+
+Build and run notes are in [`docs/build-and-run.md`](docs/build-and-run.md).

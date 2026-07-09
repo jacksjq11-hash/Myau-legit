@@ -1,12 +1,12 @@
 # ArmorStatus
 
-`ArmorStatus` is a Render category module that displays the local player's equipped armor as a vertical HUD list using the same compact rectangular style as `TargetHUD`.
+`ArmorStatus` is a Render category module that displays the local player's equipped armor as a vertical HUD list using the same rounded HUD panel style as `TargetHUD`.
 
 Each row shows:
 
 - The equipped armor item icon.
-- The remaining durability percentage.
-- A bottom durability bar that shrinks as the armor loses durability.
+- The trimmed armor item name, when `show-name` is enabled.
+- The remaining durability percentage and bottom durability bar, when `show-durability` is enabled.
 
 Empty armor slots are skipped.
 
@@ -21,3 +21,5 @@ Empty armor slots are skipped.
 - `background`: row background opacity.
 - `outline`: draw a colored outline like TargetHUD.
 - `shadow`: draw text shadow.
+- `show-name`: show the armor item name.
+- `show-durability`: show the durability percentage and bar.
